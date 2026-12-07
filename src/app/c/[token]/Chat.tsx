@@ -38,6 +38,7 @@ type View = {
     between_messages_ms: number; system_note_ms: number; kundli_gap_ms: number; kundli_ms: number;
     post_kundli_gap_ms: number; post_kundli_typing_ms: number; dramatic_gap_ms: number;
     long_bubble_words: number; long_bubble_typing_ms: number;
+    line_delay_ms?: number; // free-prompt flow only: a fixed wait before each line
   };
   canRestart: boolean;
   promptVersion: string;
@@ -133,6 +134,7 @@ export default function Chat({ token }: { token: string }) {
   const msLeftRef = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const sending = useRef(false); // synchronous guard: state updates are too slow to stop a double tap
+  const waiting = useRef<string[]>([]); // free-prompt flow: messages sent while a reply is still coming, answered in turn
   const revealing = useRef(0);     // messages still being revealed
   const nudging = useRef(false);
   const closingAsked = useRef(false);
@@ -164,6 +166,14 @@ export default function Chat({ token }: { token: string }) {
       const afterKundli = inLadder || chartLineIndex != null || msgs.some((m) => m.role === "kundli");
       for (const [i, m] of msgs.entries()) {
         const p = pacing.current;
+        // Free-prompt flow: every line waits the same fixed time behind "typing…", and nothing else is added.
+        if (p.line_delay_ms && m.role === "ai") {
+          setTyping(true);
+          await sleep(p.line_delay_ms);
+          setTyping(false);
+          setShown((prev) => [...prev, m]);
+          continue;
+        }
         const typed = m.role === "ai" || m.role === "kundli";
         if (typed) {
           setTyping(true);
@@ -440,6 +450,7 @@ export default function Chat({ token }: { token: string }) {
     // Their bubble still shows, like it sent — it just never actually reaches the bot, and never gets a reply.
     // Nothing about the bot's own turn-taking changes.
     if (sending.current) {
+      if (pacing.current.line_delay_ms) waiting.current.push(text);
       lastActivity.current = Date.now();
       draftRef.current = "";
       setDraft("");
@@ -455,32 +466,40 @@ export default function Chat({ token }: { token: string }) {
     setSendError(false);
     stickToBottom.current = true;
     setShown((prev) => [...prev, { role: "user", text, at: "" }]);
+    let current = text;
     try {
-      // Any of the engage ladder's fixed turns (1-3) gets the same slower pre-typing silence as the rest of their
-      // pacing — fully predictable from view.upcomingEngageTurn, unlike the answer-phase reveal, which depends on
-      // what the model decides to do with this message. Turn 1's own extra-long pause (before its question bubble)
-      // happens inside reveal() instead, since both its bubbles come back in this same reply.
-      const upcoming = view?.upcomingEngageTurn ?? 0;
-      const preDelay = upcoming >= 1 && upcoming <= 3 ? pacing.current.post_kundli_gap_ms : pacing.current.read_delay_ms;
-      await sleep(preDelay); // a beat before "typing…", like a person reading
-      setTyping(true);
-      const typedSince = Date.now();
-      const r = await post<SendResult>("/api/chat", { token, text });
-      if (r.view) sync(r.view);
-      if (r.ok) {
-        if (r.messages?.length) await reveal(r.messages, typedSince, r.ladderTurn, r.chartLineIndex);
-        else setTyping(false);
-      } else {
-        // Not accepted (e.g. time ran out): show exactly what the server has.
-        setTyping(false);
-        if (r.view?.messages) setShown(r.view.messages);
+      for (;;) {
+        // Any of the engage ladder's fixed turns (1-3) gets the same slower pre-typing silence as the rest of their
+        // pacing — fully predictable from view.upcomingEngageTurn, unlike the answer-phase reveal, which depends on
+        // what the model decides to do with this message. Turn 1's own extra-long pause (before its question bubble)
+        // happens inside reveal() instead, since both its bubbles come back in this same reply.
+        const upcoming = view?.upcomingEngageTurn ?? 0;
+        const preDelay = upcoming >= 1 && upcoming <= 3 ? pacing.current.post_kundli_gap_ms : pacing.current.read_delay_ms;
+        await sleep(preDelay); // a beat before "typing…", like a person reading
+        setTyping(true);
+        const typedSince = Date.now();
+        const r = await post<SendResult>("/api/chat", { token, text: current });
+        if (r.view) sync(r.view);
+        if (r.ok) {
+          if (r.messages?.length) await reveal(r.messages, typedSince, r.ladderTurn, r.chartLineIndex);
+          else setTyping(false);
+        } else {
+          // Not accepted (e.g. time ran out): show exactly what the server has.
+          setTyping(false);
+          waiting.current = [];
+          if (r.view?.messages) setShown(r.view.messages);
+        }
+        const next = waiting.current.shift();
+        if (next === undefined) break;
+        current = next;
       }
     } catch {
       // Network failure: take the message back so the user can resend it.
+      waiting.current = [];
       setTyping(false);
       setShown((prev) => prev.slice(0, -1));
-      setDraft(text);
-      draftRef.current = text;
+      setDraft(current);
+      draftRef.current = current;
       setSendError(true);
     } finally {
       sending.current = false;

@@ -66,6 +66,7 @@ export type Config = {
     between_messages_ms: number; system_note_ms: number; kundli_gap_ms: number; kundli_ms: number;
     post_kundli_gap_ms: number; post_kundli_typing_ms: number; dramatic_gap_ms: number;
     long_bubble_words: number; long_bubble_typing_ms: number;
+    line_delay_ms?: number; // set only by the free-prompt flow: a fixed wait before each line, instead of the pacing above
   };
   persona: { name: string; avatar_url: string; header_label: string; verified_badge?: boolean; voice: string; disclosure_line: string };
   style: {
@@ -84,6 +85,7 @@ export type Config = {
     returning_greeting: string; topic_prompt: string;
   };
   monthly_line: string;
+  free_flow?: { enabled?: boolean; free_seconds?: number; prompt_file?: string; persona_name?: string; close_at_seconds_left?: number; line_delay_seconds?: number; quiet_close_at_seconds_left?: number; astro_data_after_seconds?: number }; // the single-prompt test flow, see freeflow.ts
   topics: Record<string, string[]>;
   guardrails: { banned: Pattern[]; crisis: string[]; injection: string[]; ai_question: string[] };
   handoff: { deeplink_with_balance: string; deeplink_no_balance: string; fallback_url?: string; utm: string; utm_on_app_links?: boolean };
@@ -110,6 +112,7 @@ export type Config = {
 export type Loaded = { cfg: Config; template: string; configHash: string };
 
 export type SessionState = {
+  freeCloseSent?: boolean; // free-prompt flow: a reply has gone out with "Chat about to end: True"
   questionsAsked: number;
   currentTopic: string | null;
   crisis: boolean;

@@ -10,6 +10,7 @@ import {
   load, buildContext, newSession, openingBubbles, chartIntro, chartLine, runTurn, runNudge, bubblesFor, forCohort, cohortOf, forLanguage, languageOf, uiText, cardText, notifText, handoffUrl, fallbackUrl, MAX_USER_CHARS, topicPromptLine, stageFor,
 } from "../engine/engine.ts";
 import type { Loaded, Context, ChatMessage, TurnLog, OnboardLabels } from "../engine/engine.ts";
+import { isFreeFlow, quietCloseAt, loadFreePrompt, runFreeTurn } from "../engine/freeflow.ts";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { getStore } from "./store.ts";
@@ -183,11 +184,11 @@ function view(L: Loaded, ctx: Context | null, s: Session | null, token: string, 
     status: left > 0 && !s.state.crisis ? "active" : "ended",
     justStarted,
     clockStarted: !!s.clock_started_at,
-    topicAsked: !!s.state.topicAsked || !!s.state.chartShown,
+    topicAsked: isFreeFlow(L) || !!s.state.topicAsked || !!s.state.chartShown,
     // The ladder turn the user's NEXT message would trigger, if we're already in "engage" — stageFor() doesn't
     // change on its own between messages (only secondsLeft/chartShown/answered move it), so this is a reliable
     // look-ahead, unlike the answer-phase reveal which depends on what the model decides to do with their reply.
-    upcomingEngageTurn: stageFor(L, s.state, left) === "engage" ? (s.state.engageTurns ?? 0) + 1 : 0,
+    upcomingEngageTurn: !isFreeFlow(L) && stageFor(L, s.state, left) === "engage" ? (s.state.engageTurns ?? 0) + 1 : 0,
     ui: {
       ...uiText(L.cfg, ctx),
       card_text: cardText(L.cfg, ctx, s.state.currentTopic ?? ctx.user.last_topic ?? null),
@@ -208,6 +209,17 @@ function view(L: Loaded, ctx: Context | null, s: Session | null, token: string, 
   };
 }
 
+/** In the free-prompt test flow the prompt runs the conversation, so the scripted timers are switched off. */
+function withFlow(L: Loaded): Loaded {
+  if (!isFreeFlow(L)) return L;
+  const dev = isDev() ? Number(process.env.DEV_FREE_SECONDS) : 0;
+  const free_seconds = dev > 0 ? dev : L.cfg.free_flow?.free_seconds ?? L.cfg.timing.free_seconds;
+  const persona = { ...L.cfg.persona, name: L.cfg.free_flow?.persona_name || L.cfg.persona.name };
+  const timing = { ...L.cfg.timing, free_seconds, idle_nudge_seconds: 0, closing_at_seconds_left: quietCloseAt(L) };
+  const pacing = { ...L.cfg.pacing, read_delay_ms: 0, line_delay_ms: (L.cfg.free_flow?.line_delay_seconds ?? 2) * 1000 };
+  return { ...L, cfg: { ...L.cfg, persona, timing, pacing } };
+}
+
 /** The user and the config as their cohort AND language see it (cohorts/languages each override parts of config.yaml). */
 async function userConfig(token: string): Promise<{ L: Loaded; ctx: Context | null }> {
   const base = config();
@@ -217,7 +229,8 @@ async function userConfig(token: string): Promise<{ L: Loaded; ctx: Context | nu
   const afterCohort = forCohort(base, cohortOf(base.cfg, user));
   // Nothing to resolve to yet if the language hasn't been chosen (startOrResume shows the picker in that case).
   const L = user.chat_language ? forLanguage(afterCohort, languageOf(afterCohort.cfg, user.chat_language)) : afterCohort;
-  return { L, ctx: buildContext(L.cfg, user) };
+  const F = withFlow(L);
+  return { L: F, ctx: buildContext(F.cfg, user) };
 }
 
 /**
@@ -243,6 +256,7 @@ export async function startOrResume(token: string, restart = false): Promise<Vie
   if (!ctx.user.dob && !existingSession) return needsDobView(L, ctx, token);
 
   let created = false;
+  let openingLog: TurnLog | undefined;
   const session = await store.withSession<Session>(token, async (existing) => {
     if (existing) return { session: null, result: existing };
     created = true;
@@ -250,18 +264,26 @@ export async function startOrResume(token: string, restart = false): Promise<Vie
     const at = now();
     const s: Session = {
       token, started_at: at, clock_started_at: L.cfg.timing.clock_starts === "open" ? at : null,
-      arm: ctx.arm.id, cohort: ctx.vars.cohort, prompt_version: L.cfg.experiment.prompt_version, config_hash: L.configHash,
+      arm: ctx.arm.id, cohort: ctx.vars.cohort, prompt_version: isFreeFlow(L) ? loadFreePrompt(L).version : L.cfg.experiment.prompt_version,
+      config_hash: L.configHash,
       state: newSession(ctx),
       messages: [
         { role: "details", text: ui.details_message, at },
         { role: "system", text: ui.joining, at },
         { role: "system", text: ui.joined, at },
-        ...openingBubbles(L.cfg, ctx).map((text) => ({ role: "ai" as const, text, at })),
+        ...(isFreeFlow(L) ? [] : openingBubbles(L.cfg, ctx)).map((text) => ({ role: "ai" as const, text, at })),
       ],
       handoff_shown_at: null, cta_tapped_at: null,
     };
+    // Free-prompt test flow: the details go to the model as the first message, and its reply opens the chat.
+    if (isFreeFlow(L)) {
+      const { bubbles, log } = await runFreeTurn(L, ctx, s.state, null, L.cfg.timing.free_seconds, callModel, [], loadFreePrompt(L));
+      s.messages.push(...bubbles.map((text) => ({ role: "ai" as const, text, at: now() })));
+      openingLog = log;
+    }
     return { session: s, result: s };
   });
+  if (openingLog) await store.addTurnLog(openingLog);
   // "Just started" also covers an immediate second request (React dev mode, a quick reload), so the opening
   // animation still plays once; it never replays after that.
   const fresh = created || (!session.messages.some((m) => m.role === "user") && Date.now() - new Date(session.started_at).getTime() < 4000);
@@ -329,7 +351,7 @@ export async function sendMessage(token: string, rawText: string): Promise<SendR
     if (!text) return { session: null, result: { error: "empty", s } };
     if (s.state.closed || secondsLeft(L, s) <= 0) return { session: null, result: { error: "chat_over", s } };
     const lastUser = [...s.messages].reverse().find((m) => m.role === "user");
-    if (lastUser && lastUser.text === text && Date.now() - new Date(lastUser.at).getTime() < DUPLICATE_WINDOW_MS)
+    if (!isFreeFlow(L) && lastUser && lastUser.text === text && Date.now() - new Date(lastUser.at).getTime() < DUPLICATE_WINDOW_MS)
       return { session: null, result: { error: "duplicate", s } };
     if (s.messages.filter((m) => m.role === "user").length >= MAX_USER_MESSAGES)
       return { session: null, result: { error: "too_many_messages", s } };
@@ -341,6 +363,13 @@ export async function sendMessage(token: string, rawText: string): Promise<SendR
       .filter((m): m is StoredMessage & { role: "user" | "ai" } => m.role === "user" || m.role === "ai")
       .map((m) => ({ role: m.role, text: m.text }));
     s.messages.push({ role: "user", text, at });
+
+    if (isFreeFlow(L)) {
+      const { bubbles, log } = await runFreeTurn(L, ctx, s.state, text, left, callModel, history, loadFreePrompt(L));
+      const reply = bubbles.map((b) => ({ role: "ai" as const, text: b }));
+      s.messages.push(...reply.map((m) => ({ ...m, at: now() })));
+      return { session: s, result: { error: null, s, messages: reply, log, chartLineIndex: null } };
+    }
 
     const wasChartShown = s.state.chartShown;
     const { bubbles, log } = await runTurn(L, ctx, s.state, text, left, callModel, history, bubblesFor(L, s.state, token));
@@ -400,6 +429,7 @@ function withChart(
 export async function topicPrompt(token: string): Promise<SendResult> {
   const { L, ctx } = await userConfig(token);
   if (!ctx || !ctx.user.user_id) return { ok: false, error: "invalid_token", view: view(L, null, null, token) };
+  if (isFreeFlow(L)) return { ok: false, error: "not_applicable", view: view(L, ctx, await getStore().getSession(token), token) };
   const store = getStore();
 
   const out = await store.withSession<TurnOutcome>(token, async (s) => {
@@ -426,6 +456,7 @@ export async function topicPrompt(token: string): Promise<SendResult> {
 export async function nudge(token: string): Promise<SendResult> {
   const { L, ctx } = await userConfig(token);
   if (!ctx || !ctx.user.user_id) return { ok: false, error: "invalid_token", view: view(L, null, null, token) };
+  if (isFreeFlow(L)) return freeClose(L, ctx, token);
   const store = getStore();
   const idleMs = L.cfg.timing.idle_nudge_seconds * 1000;
 
@@ -454,6 +485,28 @@ export async function nudge(token: string): Promise<SendResult> {
     ok: true, messages: out.messages ?? [], view: view(L, ctx, out.s, token),
     ladderTurn: out.log?.ladder_turn, chartLineIndex: out.chartLineIndex,
   };
+}
+
+/** Free-prompt flow: the user is quiet as time runs out, so the prompt is asked for its close. Sent at most once. */
+async function freeClose(L: Loaded, ctx: Context, token: string): Promise<SendResult> {
+  const store = getStore();
+  const out = await store.withSession<TurnOutcome>(token, async (s) => {
+    if (!s || !s.clock_started_at) return { session: null, result: { error: "not_started", s } };
+    const left = secondsLeft(L, s);
+    if (s.state.closed || s.state.crisis || left <= 0) return { session: null, result: { error: "chat_over", s } };
+    // A few seconds' slack: the page's clock can run slightly ahead, and it only asks once.
+    if (s.state.freeCloseSent || left > quietCloseAt(L) + 3) return { session: null, result: { error: "not_applicable", s } };
+    const history: ChatMessage[] = s.messages
+      .filter((m): m is StoredMessage & { role: "user" | "ai" } => m.role === "user" || m.role === "ai")
+      .map((m) => ({ role: m.role, text: m.text }));
+    const { bubbles, log } = await runFreeTurn(L, ctx, s.state, null, Math.min(left, quietCloseAt(L)), callModel, history, loadFreePrompt(L));
+    const reply = bubbles.map((b) => ({ role: "ai" as const, text: b }));
+    s.messages.push(...reply.map((m) => ({ ...m, at: now() })));
+    return { session: s, result: { error: null, s, messages: reply, log } };
+  });
+  if (out.error) return { ok: false, error: out.error, view: view(L, ctx, out.s, token) };
+  if (out.log) await store.addTurnLog(out.log);
+  return { ok: true, messages: out.messages ?? [], view: view(L, ctx, out.s, token) };
 }
 
 /** Funnel events from the page. Unknown names are ignored. */

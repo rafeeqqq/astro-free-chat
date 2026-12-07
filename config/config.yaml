@@ -65,6 +65,19 @@ pacing:
   long_bubble_words: 18        # word count at which a bubble gets the slower typing treatment below
   long_bubble_typing_ms: 7500  # "typing…" duration for a bubble that long, replacing the usual duration
 
+# MAIN FLOW: one whole prompt (prompt_file below) runs the whole chat: the user's details go in as the first message,
+# then every message they send gets a reply, each line 7 s apart. The staged flow (engine.ts stages, scripted
+# openings, kundli card) is kept but off: set enabled: false (or CHAT_FLOW=staged) to bring it back.
+free_flow:
+  enabled: true
+  free_seconds: 120
+  prompt_file: prompt_jyothi_v3.md  # a file in config/ (earlier: prompt_jyothi_v2.md, prompt_sitara_v2.md, prompt_jyothi.md, prompt_sitara.md)
+  persona_name: "Astro Jyothi"      # shown in the chat header while this flow is on
+  line_delay_seconds: 7             # each line of a reply appears this long after the one before ("typing…" meanwhile)
+  close_at_seconds_left: 35         # from here the prompt is told {time_running_out} = True (the close is 3 lines = ~21 s at 7 s a line)
+  quiet_close_at_seconds_left: 25   # still no close by here because they went quiet → the app asks the prompt for it
+  astro_data_after_seconds: 20      # {parsed} says DATA_UNAVAILABLE until this long into the chat. 0 = from the start
+
 # Google Gemini, called directly with GEMINI_API_KEY (see .env.example).
 model:
   name: gemini-3.5-flash-lite       # Gemini model id; logged with every message
