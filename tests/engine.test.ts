@@ -329,10 +329,8 @@ test("ui copy renders for every sample user (no unfilled placeholders)", () => {
 test("hand-off link: app links go out exactly as given; web links carry token + version; never personal data", () => {
   const appLink = clone(); appLink.handoff.deeplink_no_balance = "astrolokal://Home";
   assert.equal(handoffUrl({ ...L, cfg: appLink }, rafeeq.token), "astrolokal://Home", "a non-https app link stays exactly that");
-  // The main config's own deeplink is an https OneLink URL now (deferred deep link) — https links always carry the UTM.
-  const mainUrl = handoffUrl(L, rafeeq.token);
-  assert.ok(mainUrl.startsWith(`${L.cfg.handoff.deeplink_no_balance}?`) && mainUrl.includes(`utm_term=${rafeeq.token}`),
-    "the OneLink deeplink gets the UTM appended, same as any other https link");
+  // The main config sends everyone to one expert's profile in the app, with nothing appended.
+  assert.equal(handoffUrl(L, rafeeq.token), "astrolokal://ExpertProfileInfoScreen?id=10085");
   const c = clone(); c.handoff.deeplink_no_balance = "https://x.test/app";
   const url = handoffUrl({ ...L, cfg: c }, rafeeq.token);
   assert.match(url, /^https:\/\/x\.test\/app\?.*utm_term=t_demo_shaadi_01/);
@@ -340,8 +338,7 @@ test("hand-off link: app links go out exactly as given; web links carry token + 
 });
 
 test("an app link needs an https fallback for users without the app", () => {
-  // The main config's own deeplinks are https (OneLink) now, so this rule needs a custom-scheme deeplink forced
-  // in to exercise it — an https deeplink needs no fallback_url at all (OneLink handles its own store-redirect).
+  // An https deeplink needs no fallback_url; a custom-scheme one does.
   const c = clone(); c.handoff.deeplink_with_balance = "astrolokal://Home"; delete c.handoff.fallback_url;
   assert.match(validateConfig(c, L.template).join(), /fallback_url/);
   const bad = clone(); bad.handoff.deeplink_no_balance = "Home";

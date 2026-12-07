@@ -355,20 +355,17 @@ guardrails:
     - '\b(are you (an )?(ai|bot|real|human))\b'
     - '\b(ai ho|bot ho|real ho|insaan ho)\b'
 
-# Where the CTA sends the user.
-# v1: an AppsFlyer OneLink (deferred deep link) for everyone. Later: booking-initiation deep links (with balance
-# → straight into a chat; no balance → recharge first), picked per user by wallet_balance — still via OneLink, so
-# the destination survives an install in between, not just an already-installed app.
+# Where every CTA ("Talk to astrologer", "Claim", the notification) sends the user: the app, on one expert's profile.
+# An app link goes out exactly as written (no UTM; taps are counted by our cta_tapped event). If the app doesn't open
+# within 1.5 s (not installed), the user is sent to fallback_url.
+# Before this it was the AppsFlyer OneLink https://astrolokal.onelink.me/IE0Y/wpa10g7p (carries UTM, survives an install).
 handoff:
-  deeplink_with_balance: "https://astrolokal.onelink.me/IE0Y/wpa10g7p"   # v1: same OneLink for everyone (same as below)
-  deeplink_no_balance: "https://astrolokal.onelink.me/IE0Y/wpa10g7p"     # v1: same OneLink for everyone (same as above)
-  # Not used any more now that the deeplinks above are https (OneLink handles its own store-redirect when the app
-  # isn't installed) — openApp()'s 1.5s-timeout fallback only applies to a non-https (custom scheme) deeplink.
-  # Kept only as a safety net for handoffUrl()/validateConfig if a deeplink is ever reverted to a custom scheme.
+  deeplink_with_balance: "astrolokal://ExpertProfileInfoScreen?id=10085"
+  deeplink_no_balance: "astrolokal://ExpertProfileInfoScreen?id=10085"
   fallback_url: "https://play.google.com/store/apps/details?id=com.astrolokal.astrology"
   # Attribution on every tap: {token} {prompt_version} {cohort} {arm} {balance} (token is opaque, never a phone number)
   utm: "utm_source=wati&utm_campaign=ai_free_chat&utm_content={prompt_version}&utm_term={token}&cohort={cohort}&arm={arm}&bal={balance}"
-  utm_on_app_links: false   # irrelevant now the deeplinks are https — https links always carry the UTM regardless
+  utm_on_app_links: false   # keep the app link exactly as written
 
 # What the chat uses. Switch off per cohort to test what actually moves the tap rate.
 assets:
