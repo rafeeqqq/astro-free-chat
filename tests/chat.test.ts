@@ -40,7 +40,7 @@ test("first open: Sitara joins → 2-line greeting (known topic: \"kaise hai aap
   assert.equal(v.chart?.moonSign, samples[0].moon_sign);
   assert.equal(v.persona.name, "Astro Sitara");
   assert.equal(typeof v.pacing.typing_min_ms, "number", "pacing reaches the page");
-  assert.equal(v.persona.avatar, "/persona/sitara.jpg");
+  assert.equal(v.persona.avatar, "/persona/gayatri.jpg");
   assert.equal(v.chart?.kundli?.basis, "lagna");
   assert.deepEqual(v.chart?.kundli?.houses[0].items, ["Asc", "Ma 19.0°"]);
   assert.equal(v.ui.cta_label, "Talk to astrologer");

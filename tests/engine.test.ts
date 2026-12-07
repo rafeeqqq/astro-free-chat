@@ -378,7 +378,7 @@ test("persona.avatar_url pointing to a missing file fails the config check", asy
   try {
     mkdirSync(join(root, "config"));
     cpSync("config/prompt_template.md", join(root, "config", "prompt_template.md"));
-    const yaml = readFileSync("config/config.yaml", "utf8").replace('avatar_url: "/persona/sitara.jpg"', 'avatar_url: "/persona/nobody.jpg"');
+    const yaml = readFileSync("config/config.yaml", "utf8").replace(/avatar_url: "[^"]*"/, 'avatar_url: "/persona/nobody.jpg"');
     writeFileSync(join(root, "config", "config.yaml"), yaml);
     assert.throws(() => load(join(root, "config")), /public\/persona\/nobody\.jpg does not exist/);
   } finally {

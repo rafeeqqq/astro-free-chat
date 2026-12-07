@@ -72,7 +72,7 @@ free_flow:
   enabled: true
   free_seconds: 120
   prompt_file: prompt_jyothi_v3.md  # a file in config/ (earlier: prompt_jyothi_v2.md, prompt_sitara_v2.md, prompt_jyothi.md, prompt_sitara.md)
-  persona_name: "Astro Jyothi"      # shown in the chat header while this flow is on
+  persona_name: "Astro Gayatri"     # shown in the chat header while this flow is on
   line_delay_seconds: 7             # each line of a reply appears this long after the one before ("typing…" meanwhile)
   close_at_seconds_left: 35         # from here the prompt is told {time_running_out} = True (the close is 3 lines = ~21 s at 7 s a line)
   quiet_close_at_seconds_left: 25   # still no close by here because they went quiet → the app asks the prompt for it
@@ -87,7 +87,7 @@ model:
 
 persona:
   name: "Astro Sitara"              # shown in the chat header and used by the AI as its own name
-  avatar_url: "/persona/sitara.jpg" # square photo: a file in public/ ("/persona/x.jpg") or an https:// link. "" shows the initial
+  avatar_url: "/persona/gayatri.jpg" # square photo: a file in public/ ("/persona/x.jpg") or an https:// link. "" shows the initial
   header_label: ""                  # optional line before the status in the header (e.g. "Vedic astrology"). "" = just the status
   verified_badge: true              # green tick next to the name in the header, like AT
   voice: >-
