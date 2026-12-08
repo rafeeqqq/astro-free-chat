@@ -86,7 +86,7 @@ model:
   max_output_tokens: 500            # room for 3 short bubbles (raise it if thinking goes above minimal: thinking uses it too)
 
 persona:
-  name: "Astro Sitara"              # shown in the chat header and used by the AI as its own name
+  name: "Astro Gayatri"             # shown in the chat header and used by the AI as its own name
   avatar_url: "/persona/gayatri.jpg" # square photo: a file in public/ ("/persona/x.jpg") or an https:// link. "" shows the initial
   header_label: ""                  # optional line before the status in the header (e.g. "Vedic astrology"). "" = just the status
   verified_badge: true              # green tick next to the name in the header, like AT

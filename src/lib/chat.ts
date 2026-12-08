@@ -223,9 +223,9 @@ function withFlow(L: Loaded): Loaded {
 /** The user and the config as their cohort AND language see it (cohorts/languages each override parts of config.yaml). */
 async function userConfig(token: string): Promise<{ L: Loaded; ctx: Context | null }> {
   const base = config();
-  if (!TOKEN_RX.test(token)) return { L: base, ctx: null };
+  if (!TOKEN_RX.test(token)) return { L: withFlow(base), ctx: null };
   const user = await getStore().getUser(token);
-  if (!user) return { L: base, ctx: null };
+  if (!user) return { L: withFlow(base), ctx: null };
   const afterCohort = forCohort(base, cohortOf(base.cfg, user));
   // Nothing to resolve to yet if the language hasn't been chosen (startOrResume shows the picker in that case).
   const L = user.chat_language ? forLanguage(afterCohort, languageOf(afterCohort.cfg, user.chat_language)) : afterCohort;

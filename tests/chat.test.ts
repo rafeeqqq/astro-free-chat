@@ -38,7 +38,7 @@ test("first open: Sitara joins → 2-line greeting (known topic: \"kaise hai aap
   assert.equal(v.topicAsked, false, "the topic question itself is asked later (timing.topic_wait_seconds), not bundled in here");
   assert.ok(v.secondsLeft > 115 && v.secondsLeft <= 120);
   assert.equal(v.chart?.moonSign, samples[0].moon_sign);
-  assert.equal(v.persona.name, "Astro Sitara");
+  assert.equal(v.persona.name, "Astro Gayatri");
   assert.equal(typeof v.pacing.typing_min_ms, "number", "pacing reaches the page");
   assert.equal(v.persona.avatar, "/persona/gayatri.jpg");
   assert.equal(v.chart?.kundli?.basis, "lagna");

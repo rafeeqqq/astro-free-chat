@@ -5,6 +5,7 @@ import s from "./chat.module.css";
 import Confetti from "./Confetti";
 import { KundliCard } from "./Kundli";
 import type { KundliView } from "./Kundli";
+import { androidIntent } from "@/lib/applink";
 
 type Msg = { role: "user" | "ai" | "kundli" | "details" | "system"; text: string; at?: string };
 type View = {
@@ -79,6 +80,8 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 function openApp(e: { preventDefault(): void } | null, url: string, fallback: string) {
   if (/^https?:\/\//i.test(url) || !fallback) return; // a normal link: let the browser follow it
   e?.preventDefault();
+  const intent = androidIntent(url, fallback, navigator.userAgent);
+  if (intent) { window.location.href = intent; return; } // Android itself opens the app, or the fallback page
   let left = false;
   const onHide = () => { if (document.visibilityState === "hidden") left = true; };
   document.addEventListener("visibilitychange", onHide);
